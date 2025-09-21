@@ -24,13 +24,11 @@ def get_sp500_top50_data(days=100, use_cache=True):
     # --- Caching Logic ---
     if use_cache:
         try:
-            # Check if the cache file exists and is not empty
             print(f"Attempting to load data from cache file: {HISTORICAL_DATA_FILENAME}...")
             cached_data = pd.read_csv(HISTORICAL_DATA_FILENAME, parse_dates=['Date'])
             if not cached_data.empty:
                 print("Successfully loaded data from cache.")
                 return cached_data
-            print("Cache file is empty. Proceeding to download.")
         except FileNotFoundError:
             print("Cache file not found. Proceeding to download data.")
         except Exception as e:
@@ -76,9 +74,8 @@ def get_sp500_top50_data(days=100, use_cache=True):
     # Merge VIX data with the main dataframe
     final_data = pd.merge(all_stocks_data, vix_data, on='Date', how='left')
 
-    # Ensure we have the last 100 trading days
+    # CRITICAL: Filter to the last N days AFTER loading from cache or download
     final_data = final_data.groupby('Ticker').tail(days).reset_index(drop=True)
-
 
     return final_data
 
