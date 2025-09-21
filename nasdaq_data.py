@@ -1,5 +1,6 @@
 import yfinance as yf
 import pandas as pd
+import argparse
 from datetime import date, timedelta
 
 # --- Constants ---
@@ -178,15 +179,26 @@ def save_high_openers_to_csv(dataframe, filename, threshold):
         print("No high opener results to save.")
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Analyze NASDAQ stock data for high-opening tickers.")
+    parser.add_argument("-d", "--days", type=int, default=DAYS_OF_DATA,
+                        help=f"Number of recent trading days to analyze (default: {DAYS_OF_DATA})")
+    parser.add_argument("-t", "--threshold", type=float, default=HIGH_OPEN_THRESHOLD_PERCENT,
+                        help=f"The percentage threshold for a high open (default: {HIGH_OPEN_THRESHOLD_PERCENT})")
+    parser.add_argument("--no-cache", action="store_true",
+                        help="Force download and ignore any cached data file.")
+    
+    args = parser.parse_args()
+
     # 1. Get the historical data
-    historical_data = get_sp500_top50_data(days=DAYS_OF_DATA, use_cache=True)
+    # Use cache unless --no-cache flag is present
+    historical_data = get_sp500_top50_data(days=args.days, use_cache=not args.no_cache)
 
     if historical_data is not None:
         # 2. Save the data to a CSV file
         save_data_to_csv(historical_data, filename=HISTORICAL_DATA_FILENAME)
 
         # 3. Find and display stocks with a high opening price
-        high_openers_results = find_high_openers(historical_data, threshold=HIGH_OPEN_THRESHOLD_PERCENT)
+        high_openers_results = find_high_openers(historical_data, threshold=args.threshold)
         
         # 4. Save the high opener results to a separate CSV file
-        save_high_openers_to_csv(high_openers_results, filename=HIGH_OPENERS_FILENAME, threshold=HIGH_OPEN_THRESHOLD_PERCENT)
+        save_high_openers_to_csv(high_openers_results, filename=HIGH_OPENERS_FILENAME, threshold=args.threshold)
