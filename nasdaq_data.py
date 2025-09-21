@@ -1,7 +1,6 @@
 import yfinance as yf
 import pandas as pd
 from datetime import date, timedelta
-from typing import List, Optional
 
 # --- Constants ---
 DAYS_OF_DATA = 100
@@ -9,19 +8,8 @@ HIGH_OPEN_THRESHOLD_PERCENT = 3.0
 HISTORICAL_DATA_FILENAME = "sp500_top50_historical_data.csv"
 HIGH_OPENERS_FILENAME = "high_openers_results.csv"
 
-# List of the top 50 tickers in the S&P 500.
-# This list is subject to change and may need to be updated periodically.
-TOP_50_TICKERS = [
-    'MSFT', 'AAPL', 'NVDA', 'GOOGL', 'AMZN', 'META', 'GOOG', 'BRK-B',
-    'LLY', 'V', 'JPM', 'XOM', 'UNH', 'MA', 'AVGO', 'PG', 'TSLA',
-    'JNJ', 'HD', 'COST', 'MRK', 'ABBV', 'CVX', 'CRM', 'BAC', 'ADBE',
-    'WMT', 'KO', 'PEP', 'ACN', 'MCD', 'TMO', 'CSCO', 'LIN', 'WFC',
-    'INTC', 'ABT', 'INTU', 'ORCL', 'CMCSA', 'PFE', 'DHR', 'CAT', 'IBM',
-    'AMD', 'GE', 'NOW', 'AMAT', 'UNP', 'TXN'
-]
-
 # --- Functions ---
-def get_sp500_top50_data(days: int = 100) -> Optional[pd.DataFrame]:
+def get_sp500_top50_data(days=100, use_cache=True):
     """
     Fetches historical data for the top 50 S&P 500 stocks and the VIX index.
 
@@ -29,10 +17,37 @@ def get_sp500_top50_data(days: int = 100) -> Optional[pd.DataFrame]:
         days (int): The number of past trading days to retrieve data for.
 
     Returns:
-        Optional[pd.DataFrame]: A DataFrame with historical data, or None on error.
+        pandas.DataFrame: A DataFrame containing the historical data for all stocks,
+                          including the VIX, or None if an error occurs.
     """
+    # --- Caching Logic ---
+    if use_cache:
+        try:
+            # Check if the cache file exists and is not empty
+            print(f"Attempting to load data from cache file: {HISTORICAL_DATA_FILENAME}...")
+            cached_data = pd.read_csv(HISTORICAL_DATA_FILENAME, parse_dates=['Date'])
+            if not cached_data.empty:
+                print("Successfully loaded data from cache.")
+                return cached_data
+            print("Cache file is empty. Proceeding to download.")
+        except FileNotFoundError:
+            print("Cache file not found. Proceeding to download data.")
+        except Exception as e:
+            print(f"Could not read cache file due to an error: {e}. Proceeding to download.")
+
+    # List of the top 50 tickers in the S&P 500.
+    # This list is subject to change and may need to be updated periodically.
+    top_50_tickers = [
+        'MSFT', 'AAPL', 'NVDA', 'GOOGL', 'AMZN', 'META', 'GOOG', 'BRK-B',
+        'LLY', 'V', 'JPM', 'XOM', 'UNH', 'MA', 'AVGO', 'PG', 'TSLA',
+        'JNJ', 'HD', 'COST', 'MRK', 'ABBV', 'CVX', 'CRM', 'BAC', 'ADBE',
+        'WMT', 'KO', 'PEP', 'ACN', 'MCD', 'TMO', 'CSCO', 'LIN', 'WFC',
+        'INTC', 'ABT', 'INTU', 'ORCL', 'CMCSA', 'PFE', 'DHR', 'CAT', 'IBM',
+        'AMD', 'GE', 'NOW', 'AMAT', 'UNP', 'TXN'
+    ]
+
     # Add the VIX index to our list of tickers to download
-    tickers_to_download = TOP_50_TICKERS + ['^VIX']
+    tickers_to_download = top_50_tickers + ['^VIX']
 
     print("Downloading data...")
     try:
@@ -66,7 +81,7 @@ def get_sp500_top50_data(days: int = 100) -> Optional[pd.DataFrame]:
 
     return final_data
 
-def save_data_to_csv(dataframe: pd.DataFrame, filename: str) -> None:
+def save_data_to_csv(dataframe, filename):
     """
     Saves a DataFrame to a CSV file.
 
@@ -79,7 +94,7 @@ def save_data_to_csv(dataframe: pd.DataFrame, filename: str) -> None:
         dataframe.to_csv(filename, index=False)
         print("Data saved successfully.")
 
-def find_high_openers(dataframe: pd.DataFrame, threshold: float = 3.0) -> Optional[pd.DataFrame]:
+def find_high_openers(dataframe, threshold=3.0):
     """
     Finds stocks with an opening price 'threshold'% higher than the previous day's close.
 
@@ -88,7 +103,7 @@ def find_high_openers(dataframe: pd.DataFrame, threshold: float = 3.0) -> Option
         threshold (float): The percentage threshold for identifying a high opening.
 
     Returns:
-        Optional[pd.DataFrame]: DataFrame with high opener results, or None if none found.
+        pandas.DataFrame: DataFrame containing the high opener results, or None if no results found.
     """
     if dataframe is None:
         return None
@@ -121,30 +136,50 @@ def find_high_openers(dataframe: pd.DataFrame, threshold: float = 3.0) -> Option
                 f"Change: {row['Open_Change_%']:.2f}%"
             )
         
+        # --- Add post-open performance metrics ---
+        # Calculate the change from the open price to the day's high
+        high_openers['Intraday_High_Change_%'] = ((high_openers['High'] - high_openers['Open']) / high_openers['Open']) * 100
+        # Calculate the change from the open price to the day's close
+        high_openers['Intraday_Close_Change_%'] = ((high_openers['Close'] - high_openers['Open']) / high_openers['Open']) * 100
+
         # Return the filtered DataFrame with relevant columns
-        result_df = high_openers[['Date', 'Ticker', 'Prev_Close', 'Open', 'High', 'Low', 'Close', 'Volume', 'VIX', 'Open_Change_%']].copy()
+        result_df = high_openers[[
+            'Date', 'Ticker', 'Prev_Close', 'Open', 'Open_Change_%',
+            'High', 'Low', 'Close', 'Volume', 'VIX',
+            'Intraday_High_Change_%', 'Intraday_Close_Change_%'
+        ]].copy()
         return result_df
 
-def save_high_openers_to_csv(dataframe: Optional[pd.DataFrame], filename: str, threshold: float) -> None:
+def save_high_openers_to_csv(dataframe, filename, threshold):
     """
     Saves high opener results to a CSV file.
 
     Args:
-        dataframe (Optional[pd.DataFrame]): The DataFrame containing high opener results.
+        dataframe (pandas.DataFrame): The DataFrame containing high opener results.
         filename (str): The name of the output CSV file.
-        threshold (float): The percentage threshold used for the analysis.
     """
     if dataframe is not None and not dataframe.empty:
         print(f"\nSaving high opener results to {filename}...")
         dataframe.to_csv(filename, index=False)
         print(f"High opener results saved successfully to {filename}.")
+
+        # --- Add Analysis Summary ---
+        avg_open_change = dataframe['Open_Change_%'].mean()
+        avg_intraday_high_change = dataframe['Intraday_High_Change_%'].mean()
+        avg_intraday_close_change = dataframe['Intraday_Close_Change_%'].mean()
+
+        print("\n--- Analysis Summary ---")
         print(f"Found {len(dataframe)} instances of stocks opening {threshold}% or higher.")
+        print(f"Average Opening Gap: {avg_open_change:.2f}%")
+        print(f"Average Intraday Gain to High: {avg_intraday_high_change:.2f}%")
+        print(f"Average Intraday Gain to Close: {avg_intraday_close_change:.2f}%")
+        print("------------------------")
     else:
         print("No high opener results to save.")
 
 if __name__ == "__main__":
     # 1. Get the historical data
-    historical_data = get_sp500_top50_data(days=DAYS_OF_DATA)
+    historical_data = get_sp500_top50_data(days=DAYS_OF_DATA, use_cache=True)
 
     if historical_data is not None:
         # 2. Save the data to a CSV file
