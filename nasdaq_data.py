@@ -1,8 +1,27 @@
 import yfinance as yf
 import pandas as pd
 from datetime import date, timedelta
+from typing import List, Optional
 
-def get_sp500_top50_data(days=100):
+# --- Constants ---
+DAYS_OF_DATA = 100
+HIGH_OPEN_THRESHOLD_PERCENT = 3.0
+HISTORICAL_DATA_FILENAME = "sp500_top50_historical_data.csv"
+HIGH_OPENERS_FILENAME = "high_openers_results.csv"
+
+# List of the top 50 tickers in the S&P 500.
+# This list is subject to change and may need to be updated periodically.
+TOP_50_TICKERS = [
+    'MSFT', 'AAPL', 'NVDA', 'GOOGL', 'AMZN', 'META', 'GOOG', 'BRK-B',
+    'LLY', 'V', 'JPM', 'XOM', 'UNH', 'MA', 'AVGO', 'PG', 'TSLA',
+    'JNJ', 'HD', 'COST', 'MRK', 'ABBV', 'CVX', 'CRM', 'BAC', 'ADBE',
+    'WMT', 'KO', 'PEP', 'ACN', 'MCD', 'TMO', 'CSCO', 'LIN', 'WFC',
+    'INTC', 'ABT', 'INTU', 'ORCL', 'CMCSA', 'PFE', 'DHR', 'CAT', 'IBM',
+    'AMD', 'GE', 'NOW', 'AMAT', 'UNP', 'TXN'
+]
+
+# --- Functions ---
+def get_sp500_top50_data(days: int = 100) -> Optional[pd.DataFrame]:
     """
     Fetches historical data for the top 50 S&P 500 stocks and the VIX index.
 
@@ -10,31 +29,16 @@ def get_sp500_top50_data(days=100):
         days (int): The number of past trading days to retrieve data for.
 
     Returns:
-        pandas.DataFrame: A DataFrame containing the historical data for all stocks,
-                          including the VIX, or None if an error occurs.
+        Optional[pd.DataFrame]: A DataFrame with historical data, or None on error.
     """
-    # List of the top 50 tickers in the S&P 500.
-    # This list is subject to change and may need to be updated periodically.
-    top_50_tickers = [
-        'MSFT', 'AAPL', 'NVDA', 'GOOGL', 'AMZN', 'META', 'GOOG', 'BRK-B',
-        'LLY', 'V', 'JPM', 'XOM', 'UNH', 'MA', 'AVGO', 'PG', 'TSLA',
-        'JNJ', 'HD', 'COST', 'MRK', 'ABBV', 'CVX', 'CRM', 'BAC', 'ADBE',
-        'WMT', 'KO', 'PEP', 'ACN', 'MCD', 'TMO', 'CSCO', 'LIN', 'WFC',
-        'INTC', 'ABT', 'INTU', 'ORCL', 'CMCSA', 'PFE', 'DHR', 'CAT', 'IBM',
-        'AMD', 'GE', 'NOW', 'AMAT', 'UNP', 'TXN'
-    ]
-
     # Add the VIX index to our list of tickers to download
-    tickers_to_download = top_50_tickers + ['^VIX']
-
-    # Calculate start and end dates
-    end_date = date.today()
-    start_date = end_date - timedelta(days=days * 1.5) # Fetch a bit more to ensure 100 trading days
+    tickers_to_download = TOP_50_TICKERS + ['^VIX']
 
     print("Downloading data...")
     try:
-        # Download historical data
-        data = yf.download(tickers_to_download, start=start_date, end=end_date)
+        # Download historical data for a sufficient period to get the required number of trading days.
+        # "6mo" is a safe bet to get at least 100 trading days.
+        data = yf.download(tickers_to_download, period="6mo", auto_adjust=False)
         if data.empty:
             print("No data downloaded. Check your ticker symbols and network connection.")
             return None
@@ -57,12 +61,12 @@ def get_sp500_top50_data(days=100):
     final_data = pd.merge(all_stocks_data, vix_data, on='Date', how='left')
 
     # Ensure we have the last 100 trading days
-    final_data = final_data.groupby('Ticker').tail(100).reset_index(drop=True)
+    final_data = final_data.groupby('Ticker').tail(days).reset_index(drop=True)
 
 
     return final_data
 
-def save_data_to_csv(dataframe, filename="sp500_top50_historical_data.csv"):
+def save_data_to_csv(dataframe: pd.DataFrame, filename: str) -> None:
     """
     Saves a DataFrame to a CSV file.
 
@@ -75,7 +79,7 @@ def save_data_to_csv(dataframe, filename="sp500_top50_historical_data.csv"):
         dataframe.to_csv(filename, index=False)
         print("Data saved successfully.")
 
-def find_high_openers(dataframe, threshold=3.0):
+def find_high_openers(dataframe: pd.DataFrame, threshold: float = 3.0) -> Optional[pd.DataFrame]:
     """
     Finds stocks with an opening price 'threshold'% higher than the previous day's close.
 
@@ -84,7 +88,7 @@ def find_high_openers(dataframe, threshold=3.0):
         threshold (float): The percentage threshold for identifying a high opening.
 
     Returns:
-        pandas.DataFrame: DataFrame containing the high opener results, or None if no results found.
+        Optional[pd.DataFrame]: DataFrame with high opener results, or None if none found.
     """
     if dataframe is None:
         return None
@@ -121,32 +125,33 @@ def find_high_openers(dataframe, threshold=3.0):
         result_df = high_openers[['Date', 'Ticker', 'Prev_Close', 'Open', 'High', 'Low', 'Close', 'Volume', 'VIX', 'Open_Change_%']].copy()
         return result_df
 
-def save_high_openers_to_csv(dataframe, filename="high_openers_results.csv"):
+def save_high_openers_to_csv(dataframe: Optional[pd.DataFrame], filename: str, threshold: float) -> None:
     """
     Saves high opener results to a CSV file.
 
     Args:
-        dataframe (pandas.DataFrame): The DataFrame containing high opener results.
+        dataframe (Optional[pd.DataFrame]): The DataFrame containing high opener results.
         filename (str): The name of the output CSV file.
+        threshold (float): The percentage threshold used for the analysis.
     """
     if dataframe is not None and not dataframe.empty:
         print(f"\nSaving high opener results to {filename}...")
         dataframe.to_csv(filename, index=False)
         print(f"High opener results saved successfully to {filename}.")
-        print(f"Found {len(dataframe)} instances of stocks opening {dataframe['Open_Change_%'].iloc[0]:.1f}% or higher.")
+        print(f"Found {len(dataframe)} instances of stocks opening {threshold}% or higher.")
     else:
         print("No high opener results to save.")
 
 if __name__ == "__main__":
     # 1. Get the historical data
-    historical_data = get_sp500_top50_data(days=100)
+    historical_data = get_sp500_top50_data(days=DAYS_OF_DATA)
 
     if historical_data is not None:
         # 2. Save the data to a CSV file
-        save_data_to_csv(historical_data)
+        save_data_to_csv(historical_data, filename=HISTORICAL_DATA_FILENAME)
 
         # 3. Find and display stocks with a high opening price
-        high_openers_results = find_high_openers(historical_data, threshold=3.0)
+        high_openers_results = find_high_openers(historical_data, threshold=HIGH_OPEN_THRESHOLD_PERCENT)
         
         # 4. Save the high opener results to a separate CSV file
-        save_high_openers_to_csv(high_openers_results)
+        save_high_openers_to_csv(high_openers_results, filename=HIGH_OPENERS_FILENAME, threshold=HIGH_OPEN_THRESHOLD_PERCENT)
